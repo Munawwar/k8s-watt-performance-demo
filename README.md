@@ -80,6 +80,21 @@ Run the benchmark:
 AWS_PROFILE=<your-profile-name> ./benchmark.sh
 ```
 
+Run a specific framework:
+
+```sh
+AWS_PROFILE=<your-profile-name> FRAMEWORK=next ./benchmark.sh
+AWS_PROFILE=<your-profile-name> FRAMEWORK=react-router ./benchmark.sh
+AWS_PROFILE=<your-profile-name> FRAMEWORK=tanstack ./benchmark.sh
+AWS_PROFILE=<your-profile-name> FRAMEWORK=preact ./benchmark.sh
+```
+
+Run all frameworks sequentially:
+
+```sh
+AWS_PROFILE=<your-profile-name> ./benchmark-all.sh
+```
+
 ## Configuration
 
 Required environment variables:
@@ -98,3 +113,8 @@ Optional environment variables:
 | `LOADTESTING_INSTANCE_TYPE` | `c7gn.2xlarge` | EC2 instance type for k6 (16GB RAM for 10k VUs) |
 | `ECR_REPO_NAME` | `watt-benchmark` | ECR repository name |
 | `IMAGE_TAG` | `latest` | Docker image tag |
+| `FRAMEWORK` | `next` | Framework to benchmark (`next`, `react-router`, `tanstack`, `preact`) |
+
+Notes:
+- `next`, `react-router`, and `tanstack` run Node + PM2 + Watt variants.
+- `preact` currently runs Node + PM2 only (Watt variant is explicitly disabled in benchmark orchestration).

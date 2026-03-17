@@ -1,0 +1,32 @@
+{
+  "$schema": "https://schemas.platformatic.dev/@platformatic/runtime/3.41.0.json",
+  "entrypoint": "preact",
+  "services": [
+    {
+      "id": "preact",
+      "path": ".",
+      "workers": "{WORKERS}",
+      "health": {
+        "enabled": "{PLT_SERVER_HEALTH}"
+      }
+    }
+  ],
+  "logger": {
+    "level": "error"
+  },
+  "server": {
+    "hostname": "0.0.0.0",
+    "port": 3000,
+    "backlog": 511
+  },
+  "metrics": {
+    "enabled": false
+  },
+  "managementApi": false,
+  "verticalScaler": {
+    "enabled": false
+  },
+  "workers": {
+    "static": 2
+  }
+}

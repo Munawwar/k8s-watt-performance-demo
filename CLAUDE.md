@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-This is a Kubernetes-based benchmarking framework for running Platformatic Watt performance tests on Amazon EKS (Elastic Kubernetes Service). The benchmark compares application performance when running with Node.js, PM2, and Platformatic Watt across different frameworks (Next.js, React Router, TanStack).
+This is a Kubernetes-based benchmarking framework for running Platformatic Watt performance tests on Amazon EKS (Elastic Kubernetes Service). The benchmark compares application performance when running with Node.js, PM2, and Platformatic Watt across different frameworks (Next.js, React Router, TanStack, Preact).
 
 ## Architecture
 
@@ -15,6 +15,7 @@ The repository follows a multi-framework architecture:
    - `next/` - Next.js application
    - `react-router/` - React Router application
    - `tanstack/` - TanStack Start application
+   - `preact/` - Preact MPA application
 3. **EKS Orchestration** (`benchmark.sh`) - Main benchmarking script that creates AWS infrastructure, deploys to EKS, runs load tests, and cleans up
 
 ### Key Design Decisions
@@ -75,12 +76,17 @@ AWS_PROFILE=<profile-name> FRAMEWORK=react-router ./benchmark.sh
 
 # Benchmark TanStack
 AWS_PROFILE=<profile-name> FRAMEWORK=tanstack ./benchmark.sh
+
+# Benchmark Preact
+AWS_PROFILE=<profile-name> FRAMEWORK=preact ./benchmark.sh
 ```
 
 The script will:
 - Build Docker image locally and push to ECR
 - Create an EKS cluster (takes 15-20 minutes)
-- Deploy the selected framework with three variants (Node, PM2, Watt)
+- Deploy the selected framework with framework-specific variants
+  - `next`, `react-router`, `tanstack`: Node + PM2 + Watt
+  - `preact`: Node + PM2 (Watt disabled)
 - Launch EC2 instance running k6 load tests
 - Display performance results
 - Clean up all resources automatically (including ECR repository)
@@ -91,7 +97,7 @@ Required:
 - `AWS_PROFILE` - AWS CLI profile to use
 
 Optional (with defaults):
-- `FRAMEWORK` - Framework to benchmark (default: `next`, options: `next`, `react-router`, `tanstack`)
+- `FRAMEWORK` - Framework to benchmark (default: `next`, options: `next`, `react-router`, `tanstack`, `preact`)
 - `CLUSTER_NAME` - EKS cluster name (default: `watt-benchmark-<timestamp>`)
 - `NODE_TYPE` - EC2 instance type for EKS nodes (default: `m5.2xlarge`)
 - `NODE_COUNT` - Number of worker nodes (default: `4`)
@@ -102,7 +108,7 @@ Optional (with defaults):
 
 ## Framework Application Structure
 
-Each framework directory (`next/`, `react-router/`, `tanstack/`) contains:
+Each framework directory (`next/`, `react-router/`, `tanstack/`, `preact/`) contains:
 
 ### Common Files
 - `Dockerfile` - Docker image build configuration
@@ -119,10 +125,12 @@ Each framework directory (`next/`, `react-router/`, `tanstack/`) contains:
 - `start:watt` - Run with Platformatic Watt (2 workers by default)
 
 ### Kubernetes Deployment (`kube.yaml`)
-- Three Deployments: `<framework>` (Node), `<framework>-pm2`, `<framework>-watt`
+- Framework-specific Deployments/Services:
+  - Standard: `<framework>` (Node), `<framework>-pm2`, `<framework>-watt`
+  - Preact: `<framework>` (Node), `<framework>-pm2`
   - Each deployment has `topologySpreadConstraints` for even distribution across nodes
-- Three Services with LoadBalancer type (AWS NLB) and benchmark annotation
-  - All services expose port 80, each gets its own NLB hostname
+- Services use LoadBalancer type (AWS NLB) and benchmark annotation
+  - All exposed services use port 80 and get their own NLB hostname
 - Environment variables control which script runs (`SCRIPT_NAME`, `WORKERS`)
 - Image reference uses `IMAGE_PLACEHOLDER`, templated at deploy time with ECR URI
 
@@ -142,11 +150,11 @@ npm run build    # Build app
 
 ### Load Testing
 
-The `loadtest.sh` script runs k6 load tests sequentially against all three services:
+The `loadtest.sh` script runs k6 load tests sequentially against each enabled variant service:
 - 1000 requests/second for 120 seconds per service (Next.js) or 10000 req/s (React Router)
 - 480 second cooldown between tests
 - Tests run on separate EC2 instance within same VPC
-- Uses LoadBalancer URLs passed via `URL_NODE`, `URL_PM2`, `URL_WATT` environment variables
+- Uses LoadBalancer URLs passed via `URL_<VARIANT>` environment variables (for example `URL_NODE`, `URL_PM2`, and optionally `URL_WATT`)
 
 ## CI/CD
 

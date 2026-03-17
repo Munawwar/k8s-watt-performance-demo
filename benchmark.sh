@@ -42,6 +42,41 @@ AWS_ACCOUNT_ID=""
 AWS_REGION=""
 ECR_IMAGE_URI=""
 ECR_REPO_CREATED=""
+BENCHMARK_VARIANTS=()
+declare -A VARIANT_URLS
+
+variant_label() {
+	case "$1" in
+	node) echo "Node" ;;
+	pm2) echo "PM2" ;;
+	watt) echo "Watt" ;;
+	*) echo "$1" ;;
+	esac
+}
+
+variant_service_name() {
+	case "$1" in
+	node) echo "$FRAMEWORK" ;;
+	pm2) echo "${FRAMEWORK}-pm2" ;;
+	watt) echo "${FRAMEWORK}-watt" ;;
+	*) echo "${FRAMEWORK}-$1" ;;
+	esac
+}
+
+variant_env_name() {
+	echo "URL_$(echo "$1" | tr '[:lower:]' '[:upper:]')"
+}
+
+configure_framework_variants() {
+	case "$FRAMEWORK" in
+	preact)
+		BENCHMARK_VARIANTS=("node" "pm2")
+		;;
+	*)
+		BENCHMARK_VARIANTS=("node" "pm2" "watt")
+		;;
+	esac
+}
 
 cleanup_instances() {
 	# Terminate load test EC2 instance and wait for it
@@ -289,6 +324,10 @@ cleanup_instances() {
 			--profile "$AWS_PROFILE" 2>/dev/null || true
 		mark_resource_cleaned "ecr" "repo_name"
 		mark_resource_cleaned "ecr" "repo_created"
+	elif [[ -n "$ECR_REPO_NAME" ]]; then
+		# Repository existed before this run, so nothing to delete.
+		mark_resource_cleaned "ecr" "repo_name"
+		mark_resource_cleaned "ecr" "repo_created"
 	fi
 
 	# Delete load test instance profile and role
@@ -387,7 +426,7 @@ validate_framework_manifests() {
 
 	if [[ ! -d "$FRAMEWORK_SOURCE_DIR" ]]; then
 		error "Framework directory not found: $FRAMEWORK_SOURCE_DIR"
-		error "Available frameworks: next, react-router, tanstack"
+		error "Available frameworks: next, react-router, tanstack, preact"
 		return 1
 	fi
 
@@ -471,7 +510,7 @@ create_ecr_repository() {
 		--repository-names "$ECR_REPO_NAME" \
 		--profile "$AWS_PROFILE" >/dev/null 2>&1; then
 		log "Repository already exists"
-		ECR_REPO_CREATED="true"
+		ECR_REPO_CREATED="false"
 		return 0
 	fi
 
@@ -1103,17 +1142,14 @@ show_pod_events() {
 }
 
 health_check_endpoints() {
-	local url_node=$1
-	local url_pm2=$2
-	local url_watt=$3
-
 	log "============================================================"
 	log "ENDPOINT HEALTH CHECKS"
 	log "============================================================"
 
-	for endpoint in "Node:$url_node" "PM2:$url_pm2" "Watt:$url_watt"; do
-		local name="${endpoint%%:*}"
-		local url="${endpoint#*:}"
+	for variant in "${BENCHMARK_VARIANTS[@]}"; do
+		local name
+		name=$(variant_label "$variant")
+		local url="${VARIANT_URLS[$variant]}"
 
 		log ""
 		log "--- $name ($url) ---"
@@ -1173,9 +1209,9 @@ collect_all_pod_logs() {
 	log "COLLECTING POD LOGS FROM ALL DEPLOYMENTS"
 	log "########################################################################"
 
-	collect_pod_logs "$FRAMEWORK" 50
-	collect_pod_logs "${FRAMEWORK}-pm2" 50
-	collect_pod_logs "${FRAMEWORK}-watt" 50
+	for variant in "${BENCHMARK_VARIANTS[@]}"; do
+		collect_pod_logs "$(variant_service_name "$variant")" 50
+	done
 }
 
 show_resource_usage() {
@@ -1340,10 +1376,6 @@ get_instance_ip() {
 }
 
 launch_load_test_instance() {
-	local url_node=$1
-	local url_pm2=$2
-	local url_watt=$3
-
 	log "Launching load_test EC2 instance..."
 
 	# Get a private subnet from the EKS cluster VPC (load_test needs to reach LoadBalancer endpoints)
@@ -1370,6 +1402,13 @@ launch_load_test_instance() {
 	local load_test_script
 	load_test_script=$(cat "$FRAMEWORK_SOURCE_DIR/loadtest.sh")
 	# log "Loadtest script: $load_test_script"
+
+	local load_test_env_exports=""
+	for variant in "${BENCHMARK_VARIANTS[@]}"; do
+		local env_name
+		env_name=$(variant_env_name "$variant")
+		load_test_env_exports="${load_test_env_exports}export ${env_name}=\"${VARIANT_URLS[$variant]}\"\n"
+	done
 
 	# Create user data script for load_test instance
 	IFS='' read -r -d '' ac_user_script <<EOF || true
@@ -1416,9 +1455,7 @@ sysctl fs.file-max=2097152  # System-wide
 sysctl fs.nr_open=2097152
 
 echo 'Starting benchmark via LoadBalancers'
-export URL_NODE="$url_node"
-export URL_PM2="$url_pm2"
-export URL_WATT="$url_watt"
+$(printf '%b' "$load_test_env_exports")
 export S3_BUCKET="$S3_BUCKET_NAME"
 export AWS_REGION="$AWS_REGION"
 
@@ -1653,11 +1690,21 @@ monitor_load_test() {
 }
 
 main() {
+	configure_framework_variants
+
+	local variant_labels=()
+	for variant in "${BENCHMARK_VARIANTS[@]}"; do
+		variant_labels+=("$(variant_label "$variant")")
+	done
+
 	log "########################################################################"
-	log "WATT BENCHMARK: Node vs PM2 vs Watt"
+	log "WATT BENCHMARK: ${variant_labels[*]}"
 	log "Framework: $FRAMEWORK"
 	log "Started at: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
 	log "########################################################################"
+	if [[ "$FRAMEWORK" == "preact" && ! " ${BENCHMARK_VARIANTS[*]} " =~ " watt " ]]; then
+		log "Preact Watt variant is disabled for this run (running Node + PM2 only)."
+	fi
 
 	if ! validate_aws_tools || ! validate_common_tools || ! validate_eks_tools || ! validate_docker; then
 		error "Tool validation failed"
@@ -1735,21 +1782,25 @@ main() {
 
 	wait_for_loadbalancer_hostnames "$services"
 
-	# Get LoadBalancer URLs for each service variant
-	local url_node=$(get_loadbalancer_url "$FRAMEWORK")
-	local url_pm2=$(get_loadbalancer_url "${FRAMEWORK}-pm2")
-	local url_watt=$(get_loadbalancer_url "${FRAMEWORK}-watt")
-
 	log "LoadBalancer URLs:"
-	log "  Node:  $url_node"
-	log "  PM2:   $url_pm2"
-	log "  Watt:  $url_watt"
+	for variant in "${BENCHMARK_VARIANTS[@]}"; do
+		local service_name
+		service_name=$(variant_service_name "$variant")
+		local variant_url
+		variant_url=$(get_loadbalancer_url "$service_name")
+		if [[ -z "$variant_url" || "$variant_url" == "http://" ]]; then
+			error "Could not resolve LoadBalancer URL for service: $service_name"
+			exit 1
+		fi
+		VARIANT_URLS[$variant]="$variant_url"
+		log "  $(variant_label "$variant"): $variant_url"
+	done
 
 	# Run pre-benchmark diagnostics
 	pre_benchmark_diagnostics
 
 	# Health check all endpoints before load testing
-	health_check_endpoints "$url_node" "$url_pm2" "$url_watt"
+	health_check_endpoints
 
 	create_security_group_for_load_test
 	save_resource "ec2" "security_group_id" "$SECURITY_GROUP_ID"
@@ -1760,7 +1811,7 @@ main() {
 	log "Time: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
 	log "########################################################################"
 
-	launch_load_test_instance "$url_node" "$url_pm2" "$url_watt"
+	launch_load_test_instance
 	save_resource "ec2" "load_test_instance_id" "$LOAD_TEST_INSTANCE_ID"
 
 	log "Waiting for load_test instance to be running..."

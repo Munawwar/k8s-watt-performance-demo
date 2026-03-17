@@ -1,0 +1,35 @@
+FROM node:24.11.0-alpine
+
+ARG COMMIT_HASH
+ARG BUILD_TIME
+
+WORKDIR /app
+
+COPY . ./
+
+RUN npm install npm -g
+RUN npm install && npm cache clean --force
+RUN chmod +x entrypoint.sh
+
+ENV PORT=3000
+ENV HOSTNAME=0.0.0.0
+ENV LOG_LEVEL=error
+ENV PLT_MANAGEMENT_API=false
+ENV PLT_SERVER_METRICS=false
+ENV PLT_SERVER_HEALTH=false
+ENV WORKERS=2
+ENV BACKLOG=511
+ENV NODE_ENV=production
+
+RUN npm run build
+
+EXPOSE 3000
+ENTRYPOINT ["./entrypoint.sh"]
+
+LABEL org.opencontainers.image.authors="Platformatic"
+LABEL org.opencontainers.image.created="$BUILD_TIME"
+LABEL org.opencontainers.image.revision="$COMMIT_HASH"
+LABEL org.opencontainers.image.licenses="Apache-2.0"
+LABEL org.opencontainers.image.source="https://github.com/platformatic/watt-performance-demos"
+LABEL org.opencontainers.image.title="demos/preact"
+LABEL org.opencontainers.image.description="Preact MPA starter benchmark with Node and PM2 variants"

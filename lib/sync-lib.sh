@@ -12,12 +12,14 @@ echo "Syncing lib files to frameworks..."
 cp "$SCRIPT_DIR/types.ts" "$ROOT_DIR/next/src/lib/types.ts"
 cp "$SCRIPT_DIR/types.ts" "$ROOT_DIR/react-router/app/lib/types.ts"
 cp "$SCRIPT_DIR/types.ts" "$ROOT_DIR/tanstack/src/lib/types.ts"
+cp "$SCRIPT_DIR/types.ts" "$ROOT_DIR/preact/server/lib/types.ts"
 echo "  types.ts -> all frameworks"
 
 # Copy db.ts to React Router and TanStack (ESM - no modifications)
 cp "$SCRIPT_DIR/db.ts" "$ROOT_DIR/react-router/app/lib/db.ts"
 cp "$SCRIPT_DIR/db.ts" "$ROOT_DIR/tanstack/src/lib/db.ts"
-echo "  db.ts -> react-router, tanstack (ESM)"
+cp "$SCRIPT_DIR/db.ts" "$ROOT_DIR/preact/server/lib/db.ts"
+echo "  db.ts -> react-router, tanstack, preact (ESM)"
 
 # Copy db.ts to Next.js with import.meta.dirname -> __dirname replacement (CommonJS)
 sed 's/import\.meta\.dirname/__dirname/g' "$SCRIPT_DIR/db.ts" > "$ROOT_DIR/next/src/lib/db.ts"

@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # Benchmark All Frameworks
-# Runs benchmarks for Next.js, React Router, and TanStack sequentially
+# Runs benchmarks for Next.js, React Router, TanStack, and Preact sequentially
 
 set -e
 
@@ -21,7 +21,7 @@ error() { echo -e "${RED}[$(date '+%Y-%m-%d %H:%M:%S')] ✗${NC} $1"; }
 warning() { echo -e "${YELLOW}[$(date '+%Y-%m-%d %H:%M:%S')] ⚠${NC} $1"; }
 
 # Frameworks to benchmark (in order)
-FRAMEWORKS=("next" "react-router" "tanstack")
+FRAMEWORKS=("next" "react-router" "tanstack" "preact")
 
 # Track results
 declare -A RESULTS

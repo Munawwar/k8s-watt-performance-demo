@@ -8,17 +8,25 @@ export const Route = createFileRoute('/search')({
     game: search.game as string | undefined,
     set: search.set as string | undefined,
     rarity: search.rarity as string | undefined,
-    page: Number(search.page) || 1,
-    limit: 24,
+    page: search.page ? Number(search.page) || undefined : undefined,
+    limit: search.limit ? Number(search.limit) || undefined : undefined,
     sort: search.sort as CardSearchParams['sort'],
-    order: (search.order as CardSearchParams['order']) || 'asc',
+    order: search.order === 'asc' || search.order === 'desc'
+      ? (search.order as CardSearchParams['order'])
+      : undefined,
     minPrice: search.minPrice ? Number(search.minPrice) : undefined,
     maxPrice: search.maxPrice ? Number(search.maxPrice) : undefined,
   }),
   loaderDeps: ({ search }) => search,
   loader: async ({ deps }) => {
+    const query = {
+      ...deps,
+      page: deps.page || 1,
+      limit: deps.limit || 24,
+      order: deps.order || 'asc',
+    }
     const [results, games] = await Promise.all([
-      db.searchCards(deps),
+      db.searchCards(query),
       db.getGames(),
     ])
     return { results, games, searchConfig: deps }
